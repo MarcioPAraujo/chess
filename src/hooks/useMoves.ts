@@ -68,10 +68,7 @@ const pawn = (
     const left = newPlace(piece, 1, -1);
     const leftTakePiece = otherPieces.get(`${left.x}${left.y}`);
     const hasLeftTake = left.x >= 1 && leftTakePiece !== undefined;
-    if (
-        hasLeftTake &&
-        isUpperCase(leftTakePiece.code) !== isUpperCase(piece.code)
-    ) {
+    if (hasLeftTake && isEnemyPiece(piece, leftTakePiece)) {
         const leftTakeMove: ISquare = {
             x: leftTakePiece.x,
             y: leftTakePiece.y,
@@ -82,10 +79,7 @@ const pawn = (
     const right = newPlace(piece, 1, 1);
     const rightTakePiece = otherPieces.get(`${right.x}${right.y}`);
     const hasRightTake = right.y <= 8 && rightTakePiece !== undefined;
-    if (
-        hasRightTake &&
-        isUpperCase(rightTakePiece.code) !== isUpperCase(piece.code)
-    ) {
+    if (hasRightTake && isEnemyPiece(piece, rightTakePiece)) {
         const rightTakeMove: ISquare = {
             x: rightTakePiece.x,
             y: rightTakePiece.y,

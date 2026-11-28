@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { IPiece } from "@/interfaces/Piece";
+import { IPiece, PieceCodeType } from "@/interfaces/Piece";
 import { ISquare } from "@/interfaces/Square";
 import {
     convertFenInPieces,
@@ -21,15 +21,9 @@ interface IBoardStatus {
     fen: string;
     pieces: Map<string, IPiece>;
     movePiece: (piece: IPiece, newSquare: ISquare) => void;
+    promotePawn: (pawn: IPiece, newPieceCoed: PieceCodeType) => void;
     turn: TurnType;
 }
-
-const initialBoard: IBoardStatus = {
-    pieces: convertFenInPieces(DEFAULT_FEN),
-    fen: DEFAULT_FEN,
-    movePiece: () => {},
-    turn: "w",
-};
 
 const PieceContext = createContext<IBoardStatus | undefined>(undefined);
 
@@ -60,6 +54,21 @@ export const PiecesProvider: React.FC<IChildrenProps> = ({ children }) => {
             { ...DEFAULT_CASTLING },
         );
         setCastling(castlingRights);
+    };
+
+    const promotePawn = (pawn: IPiece, newPieceCode: PieceCodeType) => {
+        const boardPiecesCopy = new Map(pieces);
+
+        const newPiece: IPiece = {
+            ...pawn,
+            code: newPieceCode,
+        };
+
+        boardPiecesCopy.delete(`${pawn.x}${pawn.y}`);
+        boardPiecesCopy.set(`${newPiece.x}${newPiece.y}`, newPiece);
+        setPieces(boardPiecesCopy);
+        // updates turn after a pawn promotion
+        setTurn(turn === "b" ? "w" : "b");
     };
 
     const movePiece = (piece: IPiece, newSquare: ISquare) => {
@@ -108,9 +117,15 @@ export const PiecesProvider: React.FC<IChildrenProps> = ({ children }) => {
             updateCastlingRights(newCastlingRights);
         }
 
-        setTurn(isWhitePiece ? "b" : "w");
         setFen(newFen);
         setPieces(piecesCopy);
+        const isBlackPawnPromotion =
+            newPosition.code === "p" && newPosition.y === 1;
+        const isWhitePawnPromotion =
+            newPosition.code === "P" && newPosition.y === 8;
+        // the turn cannot be chnaged before the pawn promotion
+        if (isBlackPawnPromotion || isWhitePawnPromotion) return;
+        setTurn(isWhitePiece ? "b" : "w");
 
         // TODO: verify here is the movement made put the enemy king in check
     };
@@ -121,6 +136,7 @@ export const PiecesProvider: React.FC<IChildrenProps> = ({ children }) => {
             pieces,
             turn,
             movePiece,
+            promotePawn,
         };
     }, [fen, pieces, turn]);
 
