@@ -1,7 +1,7 @@
 "use client";
 
 import { usePiecesProvider } from "@/hooks/usePieces";
-import { IPiece, PieceCodeType } from "@/interfaces/Piece";
+import { PieceCodeType } from "@/interfaces/Piece";
 import { pieceImage } from "@/utils/pieceImage";
 import { isUpperCase } from "@/utils/verifyCase";
 import Image from "next/image";
@@ -34,7 +34,6 @@ function PawnPromotionModal({ square }: IPawnPromotionModal) {
     if (!isBlackPawnPromotion && !isWhitePawnPromotion) {
         return null;
     }
-    console.log(piece);
 
     const piecesOptions = getPieces(
         isUpperCase(piece.code) ? "white" : "black",
