@@ -1,10 +1,20 @@
 import { IPiece, isPieceCodeValid } from "@/interfaces/Piece";
 import { ISquare } from "@/interfaces/Square";
 import { isUpperCase } from "@/utils/verifyCase";
-import { usePiecesProvider } from "./usePieces";
 
 interface IPossibleMovesArg {
     boardPieces: Map<string, IPiece>;
+}
+
+interface IMoveFunction {
+    piece: IPiece;
+    otherPieces: Map<string, IPiece>;
+    includeProtectionMoves?: boolean;
+}
+
+interface ILineMovesArgs extends IMoveFunction {
+    x?: number;
+    y?: number;
 }
 
 /**
@@ -45,10 +55,11 @@ const isEnemyPiece = (
     return isUpperCase(movedPiece.code) !== isUpperCase(otherPiece.code);
 };
 
-const pawn = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
-): Map<string, ISquare> => {
+const pawn = ({
+    otherPieces,
+    piece,
+    includeProtectionMoves,
+}: IMoveFunction): Map<string, ISquare> => {
     const moves: Map<string, ISquare> = new Map<string, ISquare>();
 
     const oneMoveForward = newPlace(piece, 1);
@@ -68,7 +79,10 @@ const pawn = (
     const left = newPlace(piece, 1, -1);
     const leftTakePiece = otherPieces.get(`${left.x}${left.y}`);
     const hasLeftTake = left.x >= 1 && leftTakePiece !== undefined;
-    if (hasLeftTake && isEnemyPiece(piece, leftTakePiece)) {
+    if (
+        hasLeftTake &&
+        (isEnemyPiece(piece, leftTakePiece) || includeProtectionMoves)
+    ) {
         const leftTakeMove: ISquare = {
             x: leftTakePiece.x,
             y: leftTakePiece.y,
@@ -79,7 +93,10 @@ const pawn = (
     const right = newPlace(piece, 1, 1);
     const rightTakePiece = otherPieces.get(`${right.x}${right.y}`);
     const hasRightTake = right.y <= 8 && rightTakePiece !== undefined;
-    if (hasRightTake && isEnemyPiece(piece, rightTakePiece)) {
+    if (
+        hasRightTake &&
+        (isEnemyPiece(piece, rightTakePiece) || includeProtectionMoves)
+    ) {
         const rightTakeMove: ISquare = {
             x: rightTakePiece.x,
             y: rightTakePiece.y,
@@ -89,10 +106,11 @@ const pawn = (
     return moves;
 };
 
-const knight = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
-): Map<string, ISquare> => {
+const knight = ({
+    otherPieces,
+    piece,
+    includeProtectionMoves,
+}: IMoveFunction): Map<string, ISquare> => {
     const upRight = newPlace(piece, 2, 1);
     const downRight = newPlace(piece, -2, 1);
     const rightUp = newPlace(piece, 1, 2);
@@ -119,10 +137,12 @@ const knight = (
     moves.forEach((move) => {
         const moveCoor = `${move.x}${move.y}`;
         const hasPieceInMove = otherPieces.get(moveCoor);
-        const isFriendPiece =
+
+        if (
             hasPieceInMove &&
-            isUpperCase(piece.code) === isUpperCase(hasPieceInMove.code);
-        if (isFriendPiece) {
+            !isEnemyPiece(piece, hasPieceInMove) &&
+            !includeProtectionMoves
+        ) {
             return;
         }
         if (!outOfRange(move.x) && !outOfRange(move.y)) {
@@ -140,12 +160,13 @@ const knight = (
  * @param y the direction of teh move in y axis (vertical), +1 means forward and -1 backwards
  * @returns
  */
-const lineMoves = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
+const lineMoves = ({
+    piece,
+    otherPieces,
     x = 0,
     y = 0,
-): Map<string, ISquare> => {
+    includeProtectionMoves,
+}: ILineMovesArgs): Map<string, ISquare> => {
     if (x < -1 || x > 1) {
         throw new Error("The x coordinate must be -1, 0 or 1");
     }
@@ -158,8 +179,8 @@ const lineMoves = (
     let yAxis = y;
     let move = newPlace(piece, yAxis, xAxis);
     let pieceOnWay = otherPieces.get(`${move.x}${move.y}`);
-    // verify the available squares available to move forward
-    if (isEnemyPiece(piece, pieceOnWay)) {
+    // verify the available squares to move forward
+    if (isEnemyPiece(piece, pieceOnWay) || includeProtectionMoves) {
         moves.set(`${move.x}${move.y}`, move);
     }
     while (!outOfRange(move.y) && !outOfRange(move.x) && !pieceOnWay) {
@@ -169,31 +190,77 @@ const lineMoves = (
         move = newPlace(piece, yAxis, xAxis);
         pieceOnWay = otherPieces.get(`${move.x}${move.y}`);
 
-        if (isEnemyPiece(piece, pieceOnWay)) {
+        if (isEnemyPiece(piece, pieceOnWay) || includeProtectionMoves) {
             moves.set(`${move.x}${move.y}`, move);
         }
     }
     return moves;
 };
-const rook = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
-): Map<string, ISquare> => {
-    const forward = lineMoves(piece, otherPieces, 0, 1);
-    const backwards = lineMoves(piece, otherPieces, 0, -1);
-    const left = lineMoves(piece, otherPieces, -1);
-    const right = lineMoves(piece, otherPieces, 1);
+const rook = ({
+    otherPieces,
+    piece,
+    includeProtectionMoves,
+}: IMoveFunction): Map<string, ISquare> => {
+    const forward = lineMoves({
+        piece,
+        otherPieces,
+        y: 1,
+        includeProtectionMoves,
+    });
+    const backwards = lineMoves({
+        piece,
+        otherPieces,
+        y: -1,
+        includeProtectionMoves,
+    });
+    const left = lineMoves({
+        piece,
+        otherPieces,
+        x: -1,
+        includeProtectionMoves,
+    });
+    const right = lineMoves({
+        piece,
+        otherPieces,
+        x: 1,
+        includeProtectionMoves,
+    });
     return new Map([...forward, ...backwards, ...left, ...right]);
 };
 
-const bishop = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
-): Map<string, ISquare> => {
-    const rightUpDiagonal = lineMoves(piece, otherPieces, 1, 1);
-    const rightDownDiagonal = lineMoves(piece, otherPieces, 1, -1);
-    const leftUpDiagonal = lineMoves(piece, otherPieces, -1, 1);
-    const leftDownDiagonal = lineMoves(piece, otherPieces, -1, -1);
+const bishop = ({
+    otherPieces,
+    piece,
+    includeProtectionMoves,
+}: IMoveFunction): Map<string, ISquare> => {
+    const rightUpDiagonal = lineMoves({
+        piece,
+        otherPieces,
+        x: 1,
+        y: 1,
+        includeProtectionMoves,
+    });
+    const rightDownDiagonal = lineMoves({
+        piece,
+        otherPieces,
+        x: 1,
+        y: -1,
+        includeProtectionMoves,
+    });
+    const leftUpDiagonal = lineMoves({
+        piece,
+        otherPieces,
+        x: -1,
+        y: 1,
+        includeProtectionMoves,
+    });
+    const leftDownDiagonal = lineMoves({
+        piece,
+        otherPieces,
+        x: -1,
+        y: -1,
+        includeProtectionMoves,
+    });
 
     return new Map([
         ...rightDownDiagonal,
@@ -203,22 +270,32 @@ const bishop = (
     ]);
 };
 
-const queen = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
-): Map<string, ISquare> => {
-    const bishopMoves = bishop(piece, otherPieces);
-    const rookMoves = rook(piece, otherPieces);
+const queen = ({
+    otherPieces,
+    piece,
+    includeProtectionMoves,
+}: IMoveFunction): Map<string, ISquare> => {
+    const bishopMoves = bishop({ piece, otherPieces, includeProtectionMoves });
+    const rookMoves = rook({ piece, otherPieces, includeProtectionMoves });
 
     return new Map([...bishopMoves, ...rookMoves]);
 };
 
 // TODO: verify enemy pieces moves to disable moves that put the king on capture position
 // TODO: don't allow king capture a piece that is protected by other enemy piece
-const king = (
-    piece: IPiece,
-    otherPieces: Map<string, IPiece>,
-): Map<string, ISquare> => {
+// const getAttackedSquares = (
+//     piece: IPiece,
+//     otherPieces: Map<string, IPiece>,
+// ): Map<string, ISquare> => {
+//     const moves: Map<string, ISquare> = new Map();
+
+// }
+
+const king = ({
+    otherPieces,
+    piece,
+    includeProtectionMoves,
+}: IMoveFunction): Map<string, ISquare> => {
     const moves: Map<string, ISquare> = new Map();
 
     const front = newPlace(piece, 1);
@@ -241,10 +318,6 @@ const king = (
         rightUpDiagonal,
     ];
 
-    // TODO: separate the enemy pieces and avaliate the possible moves
-    // block moves that put king on check
-    // verify if a capture positon put the king in range of another enemy piece. This can be done by adding a new attribute on piece
-    // that is updated on each move, so if an available saquare to move has an freind piece than that piece has as value of the attribute the piece which is protecting it
     directions.forEach((direction) => {
         if (outOfRange(direction.x) || outOfRange(direction.y)) {
             return;
@@ -258,10 +331,7 @@ const king = (
     return moves;
 };
 
-const moves: Record<
-    string,
-    (piece: IPiece, otherPieces: Map<string, IPiece>) => Map<string, ISquare>
-> = {
+const moves: Record<string, (args: IMoveFunction) => Map<string, ISquare>> = {
     p: pawn,
     n: knight,
     r: rook,
@@ -286,7 +356,7 @@ export const useMoves = ({ boardPieces }: IPossibleMovesArg) => {
         if (!move) {
             return new Map();
         }
-        return move(piece, boardPieces);
+        return move({ otherPieces: boardPieces, piece });
     };
     return {
         possibleMoves,
