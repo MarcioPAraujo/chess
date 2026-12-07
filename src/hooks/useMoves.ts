@@ -79,10 +79,7 @@ const pawn = ({
     const left = newPlace(piece, 1, -1);
     const leftTakePiece = otherPieces.get(`${left.x}${left.y}`);
     const hasLeftTake = left.x >= 1 && leftTakePiece !== undefined;
-    if (
-        hasLeftTake &&
-        (isEnemyPiece(piece, leftTakePiece) || includeProtectionMoves)
-    ) {
+    if (hasLeftTake && isEnemyPiece(piece, leftTakePiece)) {
         const leftTakeMove: ISquare = {
             x: leftTakePiece.x,
             y: leftTakePiece.y,
@@ -93,15 +90,20 @@ const pawn = ({
     const right = newPlace(piece, 1, 1);
     const rightTakePiece = otherPieces.get(`${right.x}${right.y}`);
     const hasRightTake = right.y <= 8 && rightTakePiece !== undefined;
-    if (
-        hasRightTake &&
-        (isEnemyPiece(piece, rightTakePiece) || includeProtectionMoves)
-    ) {
+    if (hasRightTake && isEnemyPiece(piece, rightTakePiece)) {
         const rightTakeMove: ISquare = {
             x: rightTakePiece.x,
             y: rightTakePiece.y,
         };
         moves.set(`${rightTakeMove.x}${rightTakeMove.y}`, rightTakeMove);
+    }
+    if (includeProtectionMoves) {
+        if (left.x >= 1) {
+            moves.set(`${left.x}${left.y}`, left);
+        }
+        if (right.y <= 8) {
+            moves.set(`${right.x}${right.y}`, right);
+        }
     }
     return moves;
 };
@@ -281,15 +283,47 @@ const queen = ({
     return new Map([...bishopMoves, ...rookMoves]);
 };
 
-// TODO: verify enemy pieces moves to disable moves that put the king on capture position
-// TODO: don't allow king capture a piece that is protected by other enemy piece
-// const getAttackedSquares = (
-//     piece: IPiece,
-//     otherPieces: Map<string, IPiece>,
-// ): Map<string, ISquare> => {
-//     const moves: Map<string, ISquare> = new Map();
+/**
+ *
+ * @param targetSquare square that a piece is going to be moved
+ * @param turn current color playing
+ * @param otherPieces other pieces on the board
+ * @returns a map of the pieces that are attacking the target square
+ */
+const getAttackedSquares = (
+    targetSquare: ISquare,
+    pieceBeingMoved: IPiece,
+    turn: "white" | "black",
+    otherPieces: Map<string, IPiece>,
+): Map<string, ISquare> => {
+    const finalMoves: Map<string, ISquare> = new Map();
 
-// }
+    // create a copy of the other pieces map to avoid mutating the original map
+    const otherPiecesCopy = new Map([...otherPieces]);
+
+    otherPiecesCopy.delete(`${pieceBeingMoved.x}${pieceBeingMoved.y}`);
+    otherPiecesCopy.set(`${targetSquare.x}${targetSquare.y}`, pieceBeingMoved);
+
+    const enemyPieces = Array.from(otherPiecesCopy.values()).filter((piece) => {
+        const isWhite = isUpperCase(piece.code);
+        return turn === "white" ? !isWhite : isWhite;
+    });
+
+    enemyPieces.forEach((piece) => {
+        // the check for protected squares is to know if the is capturing a piece that is covered by another enemy piece,
+        // this is important to know if the king is in check or not.
+        const pieceMoves = moves[piece.code.toLowerCase()]({
+            piece,
+            otherPieces: otherPiecesCopy,
+            includeProtectionMoves: true,
+        });
+        if (pieceMoves.has(`${targetSquare.x}${targetSquare.y}`)) {
+            finalMoves.set(`${piece.x}${piece.y}`, { x: piece.x, y: piece.y });
+        }
+    });
+
+    return finalMoves;
+};
 
 const king = ({
     otherPieces,
@@ -318,16 +352,35 @@ const king = ({
         rightUpDiagonal,
     ];
 
+    const isWhite = isUpperCase(piece.code) ? "white" : "black";
+
     directions.forEach((direction) => {
         if (outOfRange(direction.x) || outOfRange(direction.y)) {
             return;
         }
         const pieceOnWay = otherPieces.get(`${direction.x}${direction.y}`);
-        if (!isEnemyPiece(piece, pieceOnWay) && pieceOnWay) {
+        if (
+            pieceOnWay &&
+            !isEnemyPiece(piece, pieceOnWay) &&
+            !includeProtectionMoves
+        ) {
             return;
         }
+
+        // prevent the king from moving to a square that is attacked by an enemy piece
+        const attackedSquares = getAttackedSquares(
+            direction,
+            piece,
+            isWhite,
+            otherPieces,
+        );
+        if (attackedSquares.size > 0) {
+            return;
+        }
+
         moves.set(`${direction.x}${direction.y}`, direction);
     });
+
     return moves;
 };
 
@@ -360,5 +413,6 @@ export const useMoves = ({ boardPieces }: IPossibleMovesArg) => {
     };
     return {
         possibleMoves,
+        getAttackedSquares,
     };
 };
