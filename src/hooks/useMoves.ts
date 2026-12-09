@@ -17,6 +17,11 @@ interface ILineMovesArgs extends IMoveFunction {
     y?: number;
 }
 
+interface IAttackingPieces {
+    piece: IPiece;
+    moves: Map<string, ISquare>;
+}
+
 /**
  *
  * @param piece piece being moved
@@ -284,13 +289,14 @@ const queen = ({
 };
 
 /**
+ * verifies if the king can move to a square without being attacked by an enemy piece
  *
  * @param targetSquare square that a piece is going to be moved
  * @param turn current color playing
  * @param otherPieces other pieces on the board
- * @returns a map of the pieces that are attacking the target square
+ * @returns a map of the enemy pieces that are attacking the target square, if the map is empty, it means that the king can move to that square
  */
-const getAttackedSquares = (
+const isKingMoveLegal = (
     targetSquare: ISquare,
     pieceBeingMoved: IPiece,
     turn: "white" | "black",
@@ -301,16 +307,18 @@ const getAttackedSquares = (
     // create a copy of the other pieces map to avoid mutating the original map
     const otherPiecesCopy = new Map([...otherPieces]);
 
+    // remove the piece being moved from the map and add it to the target square
     otherPiecesCopy.delete(`${pieceBeingMoved.x}${pieceBeingMoved.y}`);
     otherPiecesCopy.set(`${targetSquare.x}${targetSquare.y}`, pieceBeingMoved);
 
+    // filter the pieces that are enemies of the current turn
     const enemyPieces = Array.from(otherPiecesCopy.values()).filter((piece) => {
         const isWhite = isUpperCase(piece.code);
         return turn === "white" ? !isWhite : isWhite;
     });
 
     enemyPieces.forEach((piece) => {
-        // the check for protected squares is to know if the is capturing a piece that is covered by another enemy piece,
+        // the check for protected squares is to know if it is capturing a piece that is covered by another enemy piece,
         // this is important to know if the king is in check or not.
         const pieceMoves = moves[piece.code.toLowerCase()]({
             piece,
@@ -323,6 +331,132 @@ const getAttackedSquares = (
     });
 
     return finalMoves;
+};
+
+/**
+ * gets the pieces that are attacking the king and if the king is in check or not
+ *
+ * @param turn current color
+ * @param otherPieces pieces on the board
+ * @returns an object with the pieces that are attacking the king, if the king is in check and the square of the king
+ */
+const getKingInCheck = (
+    turn: "white" | "black",
+    otherPieces: Map<string, IPiece>,
+) => {
+    const piecesArray = Array.from(otherPieces.values());
+
+    const enemyPieces = piecesArray.filter((piece) => {
+        const isWhite = isUpperCase(piece.code);
+        return turn === "white" ? !isWhite : isWhite;
+    });
+
+    const king = piecesArray.find((piece) => {
+        return (
+            piece.code.toLowerCase() === "k" &&
+            (turn === "white"
+                ? isUpperCase(piece.code)
+                : !isUpperCase(piece.code))
+        );
+    });
+
+    if (!king) {
+        throw new Error(`The king of color ${turn} is not on the board`);
+    }
+
+    const kingSquare = { x: king.x, y: king.y };
+
+    const piecesAttackingKing = new Map<string, IAttackingPieces>();
+
+    enemyPieces.forEach((piece) => {
+        const pieceMoves = moves[piece.code.toLowerCase()]({
+            piece,
+            otherPieces,
+            includeProtectionMoves: true,
+        });
+        if (pieceMoves.has(`${kingSquare.x}${kingSquare.y}`)) {
+            const attackingPiece: IAttackingPieces = {
+                piece,
+                moves: pieceMoves,
+            };
+            piecesAttackingKing.set(`${piece.x}${piece.y}`, attackingPiece);
+        }
+    });
+
+    return {
+        piecesAttackingKing,
+        isInCheck: piecesAttackingKing.size > 0,
+        kingSquare,
+    };
+};
+
+const getMovesToBlockCheck = (
+    piecesAttackingKing: Map<string, IAttackingPieces>,
+    kingSquare: ISquare,
+    friendlyPieces: Map<string, IPiece>,
+): Map<string, ISquare> => {
+    const movesToBlockCheck: Map<string, ISquare> = new Map();
+
+    // if more than one piece is attacking the king, there's no way to block the check, the only way to get out of check is to move the king
+    if (piecesAttackingKing.size > 1) {
+        return movesToBlockCheck;
+    }
+
+    const attackingPiece = Array.from(piecesAttackingKing.values())[0];
+
+    // if the attacking piece is a pawn, the only way to block the check is to capture the pawn
+    // or move the king, because pawns can only attack diagonally, so there's no way to block the check with another piece
+    if (attackingPiece.piece.code.toLowerCase() === "p") {
+        return movesToBlockCheck;
+    }
+
+    const friendlyPiecesArray = Array.from(friendlyPieces.values());
+    const friendlyPiecesMoves = friendlyPiecesArray.map((piece) => {
+        const pieceMoves = moves[piece.code.toLowerCase()]({
+            piece,
+            otherPieces: friendlyPieces,
+        });
+        return { piece, moves: pieceMoves };
+    });
+    if (attackingPiece.piece.code.toLowerCase() === "n") {
+        // if the attacking piece is a knight, the only way to block the check is to capture the knight
+        friendlyPiecesMoves.forEach(({ piece, moves }) => {
+            const x = attackingPiece.piece.x;
+            const y = attackingPiece.piece.y;
+            if (moves.has(`${x}${y}`)) {
+                movesToBlockCheck.set(`${x}${y}`, { x, y });
+            }
+        });
+        return movesToBlockCheck;
+    }
+
+    const attackingPieceMoves = attackingPiece.moves;
+
+    // if the attacking piece is a rook, bishop or queen, the friendly pieces can block the check by moving to any square between the attacking piece and the king
+
+    // get the squares between the attacking piece and the king
+    const squaresBetween = Array.from(attackingPieceMoves.values()).filter(
+        (square) => {
+            const isBetweenX =
+                (square.x > kingSquare.x &&
+                    square.x < attackingPiece.piece.x) ||
+                (square.x < kingSquare.x && square.x > attackingPiece.piece.x);
+            const isBetweenY =
+                (square.y > kingSquare.y &&
+                    square.y < attackingPiece.piece.y) ||
+                (square.y < kingSquare.y && square.y > attackingPiece.piece.y);
+            return isBetweenX || isBetweenY;
+        },
+    );
+    friendlyPiecesMoves.forEach(({ piece, moves }) => {
+        squaresBetween.forEach((square) => {
+            if (moves.has(`${square.x}${square.y}`)) {
+                movesToBlockCheck.set(`${square.x}${square.y}`, square);
+            }
+        });
+    });
+
+    return movesToBlockCheck;
 };
 
 const king = ({
@@ -368,7 +502,7 @@ const king = ({
         }
 
         // prevent the king from moving to a square that is attacked by an enemy piece
-        const attackedSquares = getAttackedSquares(
+        const attackedSquares = isKingMoveLegal(
             direction,
             piece,
             isWhite,
@@ -409,10 +543,41 @@ export const useMoves = ({ boardPieces }: IPossibleMovesArg) => {
         if (!move) {
             return new Map();
         }
+
+        const isWhite = isUpperCase(piece.code) ? "white" : "black";
+        const isKing = piece.code.toLowerCase() === "k";
+
+        const kingCheckContext = getKingInCheck(isWhite, boardPieces);
+
+        // if the king is in check, the piece can only move to a square that blocks the check or captures the attacking piece
+        if (kingCheckContext.isInCheck && !isKing) {
+            const piecesAttackingKing = kingCheckContext.piecesAttackingKing;
+            const kingSquare = kingCheckContext.kingSquare;
+
+            const movesToBlockCheck: Map<string, ISquare> =
+                getMovesToBlockCheck(
+                    piecesAttackingKing,
+                    kingSquare,
+                    boardPieces,
+                );
+
+            const pieceMoves = move({ otherPieces: boardPieces, piece });
+
+            const filteredMoves = new Map<string, ISquare>();
+
+            pieceMoves.forEach((move, key) => {
+                if (movesToBlockCheck.has(key)) {
+                    filteredMoves.set(key, move);
+                }
+            });
+
+            return filteredMoves;
+        }
+
         return move({ otherPieces: boardPieces, piece });
     };
     return {
         possibleMoves,
-        getAttackedSquares,
+        isKingMoveLegal,
     };
 };
